@@ -65,7 +65,36 @@ const PARTE={'Voz':'letra','Guitarra':'acordes','Piano':'acordes','Bajo':'bajo',
 const partesDe=s=>D.pub||!me.id?[]:[...new Set([...(me.pi||[]).map(n=>PARTE[n]||'x'+n),...((s.perm||{})[me.id]||[])])].filter(k=>SEC[k]||k=='map');
 const titulos=k=>k=='map'?'Croquis':SEC[k];
 function casillas(lista,marcadas,alCambiar){const box=el('div','','box'),sel=new Set(marcadas);for(const[k,t]of lista){const l=el('label','','marca'),c=el('input');c.type='checkbox';c.checked=sel.has(k);c.onchange=()=>{c.checked?sel.add(k):sel.delete(k);if(alCambiar)alCambiar([...sel])};l.append(c,el('span',esc(t)));box.append(l)}Object.defineProperty(box,'value',{get:()=>[...sel]});return box}
-function save(){D.v=Date.now();if(!LS.set('alab',JSON.stringify(D)))alert('Este equipo no guarda cambios. Descarga la copia antes de cerrar.')}
+let PREV=null;
+const J=x=>JSON.stringify(x||'');
+function snap(){PREV=JSON.stringify({songs:D.songs,events:D.events})}
+function registrar(){if(!PREV)return;
+ if(me&&me.id&&me.rol!='Master'&&!D.pub){const a=JSON.parse(PREV),C=D.cambios||(D.cambios={});
+  const nota=(key,x)=>{C[key]={...x,antes:C[key]?C[key].antes:x.antes,por:me.n}},viejas=new Map(a.songs.map(c=>[c.id,c]));
+  for(const c of D.songs){const o=viejas.get(c.id);
+   if(!o||C[c.id+'|*']){if(!o||J(o)!=J(c))nota(c.id+'|*',{t:'s',id:c.id,campo:'*',titulo:c.t,antes:null,ahora:c});continue}
+   for(const k of new Set([...Object.keys(o),...Object.keys(c)])){if(k=='id'||k=='perm'||(c.pop&&!['t','pop','bp'].includes(k)))continue;if(J(o[k])!=J(c[k]))nota(c.id+'|'+k,{t:'s',id:c.id,campo:k,titulo:c.t,antes:o[k]||'',ahora:c[k]||''})}}
+  for(const id of new Set([...a.events,...D.events].map(e=>e.id))){const o=a.events.find(e=>e.id==id),e=D.events.find(e=>e.id==id);if(J(o)!=J(e))nota('e|'+id,{t:'e',id,titulo:nombre(e||o),antes:o||null,ahora:e||null})}}
+ snap()}
+async function enviarCambios(){const lista=Object.values(D.cambios||{});if(!lista.length)return alert('No tienes cambios para enviar.');
+ const f=new File([JSON.stringify({adora:'cambios',por:me.n,fecha:Date.now(),lista})],'ADORA-cambios-'+me.n.replace(/[^\wáéíóúñ]+/gi,'_')+'.txt',{type:'text/plain'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]}))return await navigator.share({files:[f]})}catch(e){if(e.name=='AbortError')return}
+ const a=el('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();alert('Se descargó el archivo de cambios. Envíalo desde Descargas.')}
+function recibirCambios(){const i=el('input');i.type='file';i.accept='.txt';i.onchange=()=>i.files[0]&&i.files[0].text().then(t=>{let x;try{x=JSON.parse(t);if(x.adora!='cambios'||!x.lista.length)throw 0}catch(e){return alert('Ese archivo no contiene cambios de ADORA.')}revisar(x)});i.click()}
+function revisar(x){const m=$('main'),marcas=[];scrollTo(0,0);
+ const ver=v=>{if(v==null||v==='')return'(vacío)';if(typeof v=='string')return v;if(v.items)return nombre(v)+' '+fecha(v)+'\n'+v.items.map((it,n)=>(n+1)+'. '+((D.songs.find(c=>c.id==it.id)||{}).t||'?')+(it.k?' ('+it.k+')':'')+(it.c?' - '+it.c:'')).join('\n');if(Array.isArray(v))return v.map(y=>typeof y=='string'?((D.songs.find(c=>c.id==y)||{}).t||y):y.n+' ('+y.k+')').join(', ');return[v.t,v.k,v.letra,v.acordes].filter(Boolean).join('\n')};
+ const nombres={t:'Título',k:'Tonalidad',baq:'Conteo de baquetas',voces:'Cantantes y tonos',grupo:'Grupos',genero:'Género',cat:'Clasificación',map:'Croquis',demo:'Demostración',autor:'Autor',bpm:'Tempo',pop:'Canciones del popurrí'};
+ m.replaceChildren(el('h2','Cambios de '+esc(x.por)),el('small','Desmarca lo que quieras rechazar. '+x.lista.length+' cambios.'));
+ for(const c of x.lista){const cancion=D.songs.find(y=>y.id==c.id),actual=c.t=='e'?D.events.find(e=>e.id==c.id):c.campo=='*'?cancion:cancion&&cancion[c.campo];
+  if(c.t=='s'&&c.campo!='*'&&!cancion)continue;
+  const choca=J(actual)!=J(c.antes)&&J(actual)!=J(c.ahora),d=el('div','','box'),l=el('label','','marca'),k=el('input');k.type='checkbox';k.checked=!choca&&!(c.t=='e'&&!c.ahora);
+  l.append(k,el('span','<b>'+esc(c.titulo)+'</b><small>'+esc(c.t=='e'?(c.ahora?'Culto':'Borrar culto'):c.campo=='*'?'Canción nueva o completa':SEC[c.campo]||nombres[c.campo]||c.campo)+'</small>'));d.append(l);
+  if(choca)d.append(el('small','⚠️ Tú también cambiaste esto. Si apruebas, se reemplaza lo tuyo.'),el('div','Ahora: '+esc(ver(actual))));
+  d.append(el('div',(c.t=='e'&&!c.ahora?'Se borraría este culto':'Nuevo: '+esc(ver(c.ahora)))));m.append(d);marcas.push([k,c])}
+ m.append(grupo(btn('✅ Aprobar lo marcado',()=>{const si=marcas.filter(y=>y[0].checked).map(y=>y[1]);if(!si.length)return alert('No marcaste nada.');download();
+  for(const c of si){if(c.t=='e'){if(c.ahora)put(D.events,c.ahora);else D.events=D.events.filter(e=>e.id!=c.id)}else if(c.campo=='*')put(D.songs,c.ahora);else{const y=D.songs.find(y=>y.id==c.id);if(y){y[c.campo]=c.ahora;for(const n of(c.campo=='voces'?c.ahora||[]:[]))if(!D.singers.includes(n.n))D.singers.push(n.n)}}}
+  save();alert('Cambios aprobados: '+si.length+'. Para que los vea el equipo, toca Publicar en internet.');draw()},'principal'),btn('Rechazar todo',draw)))}
+function save(){registrar();D.v=Date.now();if(!LS.set('alab',JSON.stringify(D)))alert('Este equipo no guarda cambios. Descarga la copia antes de cerrar.')}
 function el(t,h,c){const e=document.createElement(t);e.innerHTML=h||'';if(c)e.className=c;return e}
 function btn(t,f,c){const b=el('button',t,c);b.onclick=f;return b}
 const row=(...b)=>{const r=el('div','','row');r.append(...b);return r};
@@ -87,7 +116,7 @@ function form(title,fields,obj,done,cancel){
  const r=row(btn('Guardar',()=>{const o={};for(const k in c)o[k]=Array.isArray(c[k].value)?c[k].value:c[k].value.trim();done(o)},'on'));if(cancel!==false)r.append(btn('Cancelar',()=>{crear=false;draw()}));m.append(r)}
 const UF=[['n','Nombre'],['pin','PIN (mínimo 4 caracteres)','password']];
 let crear=false;
-function entrar(u){me=u;tab='home';cur=null;if(!u.h){perfil=u;LS.set('adora_perfil',JSON.stringify(u))}else LS.set('yo',u.id);draw()}
+function entrar(u){me=u;tab='home';cur=null;if(!u.h){perfil=u;LS.set('adora_perfil',JSON.stringify(u))}else LS.set('yo',u.id);draw();snap()}
 function welcome(m){
  const b=(t,f)=>btn(t,f,'item');
  m.append(el('h2','Bienvenido'));
@@ -105,7 +134,7 @@ function importar(){const i=el('input');i.type='file';i.onchange=()=>i.files[0].
  const info=d=>cuando(d.v)+' ('+d.songs.length+' canciones, '+d.events.length+' cultos)';
  if(hay&&x.v<=D.v){alert('No se cargó. Esa copia no es más nueva.\n\nTienes: '+info(D)+'\nArchivo: '+info(x));return}
  if(!confirm('Tienes: '+(hay?info(D):'sin canciones ni cultos')+'\nArchivo: '+info(x)+(x.songs.length<D.songs.length?'\n\n⚠️ El archivo tiene MENOS canciones.':'')+'\n\n¿Reemplazar?'))return;
- if(!D.pub&&hay)download();if(D.pub){LS.set('adora_pub',JSON.stringify({...x,pub:true,users:(x.users||[]).filter(u=>u.rol=='Músico')}));location.reload();return}if(x.pub){x.users=D.users;delete x.pub}D=x;D.singers=D.singers||[];D.cats=D.cats||[...CATS];D.users=D.users||[];save();me=null;draw()}catch(e){alert('Ese archivo no es una copia de ADORA.')}});i.click()}
+ if(!D.pub&&hay)download();if(D.pub){LS.set('adora_pub',JSON.stringify({...x,pub:true,users:(x.users||[]).filter(u=>u.rol=='Músico')}));location.reload();return}PREV=null;if(x.pub){x.users=D.users;delete x.pub}D=x;D.singers=D.singers||[];D.cats=D.cats||[...CATS];D.users=D.users||[];save();me=null;draw()}catch(e){alert('Ese archivo no es una copia de ADORA.')}});i.click()}
 const BASE_INST=[...INST];
 function sync(){if(!D.insts)D.insts=[];INST.splice(0,INST.length,...BASE_INST,...D.insts);
  for(const k in SEC)if(k[0]=='x'){delete SEC[k];const i=PROPIO.indexOf(k);if(i>=0)PROPIO.splice(i,1)}
@@ -320,6 +349,7 @@ function grupos(m){const cambiar=(a,b)=>D.songs.forEach(c=>c.grupo=(c.grupo||'')
  if(edit())hijos.push(grupo(btn('+ Crear grupo',()=>pedir('Nombre del grupo','',G.map(x=>x.n),x=>{G.push({n:x,m:[]});grupoAbierto=x}))));
  panel(m,'👥','Grupos',G.length,...hijos)}
 function team(m){
+ if(!D.pub&&me.id)m.append(grupo(me.rol=='Master'?btn('📥 Recibir cambios',recibirCambios):btn('📤 Enviar mis cambios ('+Object.keys(D.cambios||{}).length+')',enviarCambios,'principal')));
  const img=el('img','','qr');img.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZoAAAGaAQAAAAAefbjOAAADJklEQVR4nO2cTY6jSBBGXwxIXiZSHWCOkr5Zq440N0iOUgdoiVxaAn2zyEzAPYtRq7qhGkcuLBl4ciCHI7/4wSZ+eo1//TwDDjnkkEMOOeTQNSGrqweyGeQeu7OY2bAY5HbB/RTzHDoeipKkCSDMQHiYUr4J6GR3OkmSnqHjzHPoeCjXAGA2gN1zT/WN3KME1AhyknkOnQfFjx6lIEE2UwqPtlf86k9y6EtC/Y8HxgEgDxCTMLgJ8i/4JIf+LChISgBx6op60LuZSdNSYoSk+TzzHDoaGs3MbKgH7Q7Yt6mKSmApqcZZ5jl0HISeF4QZaepE1Ex9+7zSF78nhz4Dla+bOAHQla1DiU5KxTdgd9Y94vJQDQCpfN0zVVGENVqouoUSnUrdwj3iylCLEWuFKrZCVHGLOLXiVJxW9/ni9+TQZ6AmEiYo4WFXuASIarJiu9g94srQKhtnWjxY1cNTtKghwz3i6lCpUBlhEvAwQSeLae41WjcLwKqyXFo564vfk0Ofgdg6WKVCRQkFNWSUuJHotMtDPUZcGVo9ouUacU0u1iQE6HYa0z3iBaCqJ/NNem8tztIF/TYBhIdBmLH7KeY5dEY9Yt+52GqWpUyV8HrEy0BNWbYX4j8DVoJCfpMROlnU0lucBtPR5jl0ONR0RKg9DKpmeCpmpu2Ex4jXgKSPvrzs3KJMXIa5iAml8PDe5wtAaz1i7o0gjGxo/PthbWKmn0V+qxOXR5vn0OHQ2tfYytaSNG1dUNhpTM8+Lw+1MmR+k8W09BoNRJgpepLwva8xIvvk7StA63xEK0TtSpOwjkbQSpgeI64Old+9YKamlvkmyG+zlRO5my2mlpsebZ5DJ0HbM11K25NcQWXEctswauvjj7gnhz6pLKueLD3wbRMpPa/W+vBd4/rQfs5ya3auPS+KtgDqPI17xMtB4wCM1qN3u0kpPKwOy3z02P1s8xz63dB/numCxaiJ54TFaYH4YWgcOryvcX2oeUQQkEHjvR4RuZ81DpMMutlzjReBdjNUrJqhDFum0NRmOTb55O0rQKb/v+bH5f9M5pBDDjnkkEMOAfwLyyGJEeAz1i4AAAAASUVORK5CYII=';img.alt='Código QR de ADORA';
  const enviar=[btn('📲 Enviar por WhatsApp o Bluetooth',compartir),btn('📥 Cargar actualización sin internet',importar)];
  if(!edit()){m.append(el('div','<b>'+esc(me.n)+'</b><small>'+esc(me.inst)+'</small>','box'),grupo(...enviar));
@@ -345,5 +375,5 @@ function team(m){
  panel(m,'💾','Respaldo','',grupo(btn('Guardar copia privada',()=>download()),btn('Traer datos de una copia',importar)));
  m.append(grupo(btn('Cerrar sesión',()=>{me=perfil;LS.set('yo','');draw()})))}
 if(location.protocol=='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-draw();
+draw();snap();
 </script></body></html>
